@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SWINGLAB — 졸업 책자</title>
+<style>
+  :root {
+    --bg1: #0f1630;
+    --bg2: #1d3f8f;
+    --ui: rgba(255,255,255,.88);
+    --ui-dim: rgba(255,255,255,.55);
+    --flip-ms: 900ms;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(ellipse at 50% 30%, var(--bg2), var(--bg1) 70%);
+    color: var(--ui);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 20px; font-size: 14px; letter-spacing: .02em;
+  }
+  header .title { font-weight: 700; }
+  header .title span { font-weight: 400; color: var(--ui-dim); margin-left: 8px; }
+  .icon-btn {
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.15);
+    color: var(--ui); border-radius: 8px; height: 34px; min-width: 34px; padding: 0 10px;
+    font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,.16); }
+  .icon-btn:disabled { opacity: .3; cursor: default; }
+
+  .stage {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    position: relative; min-height: 0;
+  }
+
+  .book {
+    position: relative;
+    transition: transform var(--flip-ms) cubic-bezier(.4,.1,.2,1);
+    perspective: 2600px;
+  }
+  .book::after { /* drop shadow under open spread */
+    content: ""; position: absolute; inset: 2% 0 -2% 0; z-index: -1;
+    box-shadow: 0 30px 60px rgba(0,0,0,.45); border-radius: 4px;
+    transition: left var(--flip-ms), right var(--flip-ms);
+  }
+  .book.closed-front::after { left: 50%; }
+  .book.closed-back::after  { right: 50%; }
+
+  .leaf {
+    position: absolute; top: 0; left: 50%; width: 50%; height: 100%;
+    transform-origin: left center;
+    transform-style: preserve-3d;
+    transition: transform var(--flip-ms) cubic-bezier(.4,.1,.2,1);
+    cursor: pointer;
+  }
+  .leaf.flipped { transform: rotateY(-180deg); }
+
+  .face {
+    position: absolute; inset: 0;
+    backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    background: #fff center / cover no-repeat;
+    overflow: hidden;
+  }
+  .face.back { transform: rotateY(180deg); }
+  /* spine shading */
+  .face::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+  }
+  .face.front::after { background: linear-gradient(to right, rgba(0,0,0,.18), rgba(0,0,0,0) 7%); }
+  .face.back::after  { background: linear-gradient(to left,  rgba(0,0,0,.18), rgba(0,0,0,0) 7%); }
+  .leaf.cover .face.front::after, .leaf.last .face.back::after { background: none; }
+  /* sheen while turning */
+  .face .sheen {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: linear-gradient(to left, rgba(0,0,0,.25), rgba(255,255,255,.08) 40%, rgba(0,0,0,0));
+    transition: opacity calc(var(--flip-ms) / 2) ease;
+  }
+  .leaf.turning .sheen { opacity: 1; }
+
+  .nav-zone {
+    position: absolute; top: 0; bottom: 0; width: 12%; z-index: 500;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; opacity: 0; transition: opacity .2s;
+    font-size: 40px; color: var(--ui);
+  }
+  .nav-zone:hover { opacity: .9; }
+  .nav-zone.prev { left: 0; }
+  .nav-zone.next { right: 0; }
+  .nav-zone.hidden { display: none; }
+
+  footer {
+    padding: 10px 20px 18px; display: flex; align-items: center; gap: 14px; justify-content: center;
+  }
+  .counter { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 110px; text-align: center; }
+  input[type=range] { width: min(420px, 50vw); accent-color: #8fb8ff; }
+
+  .hint {
+    position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%);
+    font-size: 12px; color: var(--ui-dim); transition: opacity .6s; pointer-events: none;
+  }
+
+  .loading {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: var(--bg1); z-index: 1000; font-size: 14px; color: var(--ui-dim); transition: opacity .4s;
+  }
+
+  @media (max-width: 640px) {
+    header { padding: 10px 12px; }
+    header .title span { display: none; }
+    .nav-zone { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root { --flip-ms: 1ms; }
+  }
+</style>
+</head>
+<body>
+  <div class="loading" id="loading">불러오는 중… <span id="loadPct">0%</span></div>
+
+  <header>
+    <div class="title">SWINGLAB<span>AI 기반 야구 스윙 분석 및 피드백 시스템</span></div>
+    <div style="display:flex;gap:8px">
+      <button class="icon-btn" id="fsBtn" title="전체 화면">⤢</button>
+    </div>
+  </header>
+
+  <div class="stage" id="stage">
+    <div class="book" id="book"></div>
+    <div class="nav-zone prev" id="zonePrev" aria-label="이전 페이지">‹</div>
+    <div class="nav-zone next" id="zoneNext" aria-label="다음 페이지">›</div>
+  </div>
+
+  <div class="hint" id="hint">페이지를 클릭하거나 ← → 키, 스와이프로 넘기세요</div>
+
+  <footer>
+    <button class="icon-btn" id="prevBtn" aria-label="이전">‹</button>
+    <input type="range" id="slider" min="0" value="0" aria-label="페이지 이동">
+    <span class="counter" id="counter"></span>
+    <button class="icon-btn" id="nextBtn" aria-label="다음">›</button>
+  </footer>
+
+<script>
+(() => {
+  const PAGE_COUNT = 18;
+  const RATIO = 420 / 595;              // page width / height (A5)
+  const src = n => `pages/${String(n).padStart(2, "0")}.jpg`;
+
+  const book = document.getElementById("book");
+  const slider = document.getElementById("slider");
+  const counter = document.getElementById("counter");
+  const prevBtn = document.getElementById("prevBtn");
+  const nextBtn = document.getElementById("nextBtn");
+  const zonePrev = document.getElementById("zonePrev");
+  const zoneNext = document.getElementById("zoneNext");
+  const hint = document.getElementById("hint");
+
+  // Each leaf: front = odd page (right side), back = even page (left side when flipped)
+  const LEAVES = Math.ceil(PAGE_COUNT / 2);
+  const leaves = [];
+  for (let i = 0; i < LEAVES; i++) {
+    const leaf = document.createElement("div");
+    leaf.className = "leaf" + (i === 0 ? " cover" : "") + (i === LEAVES - 1 ? " last" : "");
+    const f = 2 * i + 1, b = 2 * i + 2;
+    leaf.innerHTML =
+      `<div class="face front" style="background-image:url('${src(f)}')"><div class="sheen"></div></div>` +
+      (b <= PAGE_COUNT ? `<div class="face back" style="background-image:url('${src(b)}')"><div class="sheen"></div></div>` : `<div class="face back"></div>`);
+    leaf.style.zIndex = LEAVES - i;
+    leaf.addEventListener("click", () => (i < current ? go(current - 1) : go(current + 1)));
+    book.appendChild(leaf);
+    leaves.push(leaf);
+  }
+
+  let current = 0;          // number of flipped leaves (0 .. LEAVES)
+  let queue = Promise.resolve();
+  const flipMs = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--flip-ms")) || 900;
+
+  function setLeaf(i, flipped) {
+    const leaf = leaves[i];
+    leaf.style.zIndex = 1000;               // on top while turning
+    leaf.classList.add("turning");
+    leaf.classList.toggle("flipped", flipped);
+    const ms = flipMs();
+    setTimeout(() => {
+      leaf.classList.remove("turning");
+      leaf.style.zIndex = leaf.classList.contains("flipped") ? i + 1 : LEAVES - i;
+    }, ms);
+  }
+
+  function go(target, fast) {
+    target = Math.max(0, Math.min(LEAVES, target));
+    if (target === current) return;
+    const step = target > current ? 1 : -1;
+    const delay = fast ? 120 : 0;
+    while (current !== target) {
+      const idx = step > 0 ? current : current - 1;
+      current += step;
+      const flipped = step > 0;
+      queue = queue.then(() => new Promise(r => { setLeaf(idx, flipped); setTimeout(r, delay); }));
+    }
+    update();
+    hint.style.opacity = 0;
+  }
+
+  function update() {
+    book.classList.toggle("closed-front", current === 0);
+    book.classList.toggle("closed-back", current === LEAVES);
+    const shift = current === 0 ? -25 : current === LEAVES ? 25 : 0;
+    book.style.transform = `translateX(${shift}%)`;
+
+    let label;
+    if (current === 0) label = "표지";
+    else if (current === LEAVES) label = "뒤표지";
+    else label = `${2 * current}–${2 * current + 1} / ${PAGE_COUNT}`;
+    counter.textContent = label;
+
+    slider.value = current;
+    prevBtn.disabled = current === 0;
+    nextBtn.disabled = current === LEAVES;
+    zonePrev.classList.toggle("hidden", current === 0);
+    zoneNext.classList.toggle("hidden", current === LEAVES);
+    history.replaceState(null, "", `#${current}`);
+  }
+
+  function layout() {
+    const stage = document.getElementById("stage").getBoundingClientRect();
+    const maxH = stage.height * 0.94;
+    const maxW = (window.innerWidth * 0.96) / 2;   // one page width
+    let h = maxH, w = h * RATIO;
+    if (w > maxW) { w = maxW; h = w / RATIO; }
+    book.style.width = `${Math.floor(w * 2)}px`;
+    book.style.height = `${Math.floor(h)}px`;
+  }
+
+  // Controls
+  slider.max = LEAVES;
+  slider.addEventListener("input", () => go(+slider.value, true));
+  prevBtn.onclick = zonePrev.onclick = () => go(current - 1);
+  nextBtn.onclick = zoneNext.onclick = () => go(current + 1);
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); go(current + 1); }
+    if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); go(current - 1); }
+    if (e.key === "Home") go(0, true);
+    if (e.key === "End") go(LEAVES, true);
+  });
+  let tx = null;
+  document.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (tx === null) return;
+    const dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (Math.abs(dx) > 40) go(current + (dx < 0 ? 1 : -1));
+  });
+  document.getElementById("fsBtn").onclick = () => {
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+  };
+  window.addEventListener("resize", layout);
+
+  // Preload all pages, then reveal
+  let loaded = 0;
+  const loadingEl = document.getElementById("loading");
+  const pct = document.getElementById("loadPct");
+  const done = () => { loadingEl.style.opacity = 0; setTimeout(() => loadingEl.remove(), 400); };
+  for (let n = 1; n <= PAGE_COUNT; n++) {
+    const img = new Image();
+    img.onload = img.onerror = () => {
+      loaded++; pct.textContent = Math.round(loaded / PAGE_COUNT * 100) + "%";
+      if (loaded === PAGE_COUNT) done();
+    };
+    img.src = src(n);
+  }
+
+  layout();
+  const start = parseInt(location.hash.slice(1), 10);
+  if (start > 0) { document.documentElement.style.setProperty("--flip-ms", "1ms"); go(start); requestAnimationFrame(() => setTimeout(() => document.documentElement.style.removeProperty("--flip-ms"), 50)); }
+  update();
+  setTimeout(() => (hint.style.opacity = 0), 5000);
+})();
+</script>
+</body>
+</html>
